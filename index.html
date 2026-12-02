@@ -21,13 +21,13 @@
 </style>
 <main>
   <h1>PiP Player</h1>
-  <video id="player" controls playsinline preload="metadata" aria-label="動画プレーヤー"></video>
+  <video id="player" controls playsinline preload="none" aria-label="動画プレーヤー"></video>
   <div class="actions">
     <input id="file" type="file" accept="video/*,.mov,.mp4">
     <label class="pick" for="file">動画を選ぶ</label>
     <button id="pip" type="button" disabled>PiP を開始</button>
   </div>
-  <p id="status" role="status">動画を選ぶか、ショートカットから短い動画を開いてください。</p>
+  <p id="status" role="status">動画を選んでください。</p>
 </main>
 <script>
   const player = document.querySelector('#player');
@@ -35,14 +35,6 @@
   const pip = document.querySelector('#pip');
   const status = document.querySelector('#status');
   let videoURL;
-
-  function loadVideo(blob, name) {
-    if (videoURL) URL.revokeObjectURL(videoURL);
-    videoURL = URL.createObjectURL(blob);
-    pip.disabled = true;
-    player.src = videoURL;
-    status.textContent = name + 'を読み込みました。再生ボタンを押してください。';
-  }
 
   function supportsWebKitPiP() {
     return player.webkitSupportsPresentationMode?.('picture-in-picture');
@@ -65,10 +57,29 @@
     status.textContent = '動画を再生できませんでした。H.264 の MP4 でお試しください。';
   });
 
+  player.addEventListener('playing', () => {
+    status.textContent = '再生中';
+  });
+
   file.addEventListener('change', () => {
     const selected = file.files[0];
-    if (selected) loadVideo(selected, selected.name);
+    if (!selected) return;
     file.value = '';
+
+    const previousURL = videoURL;
+    const selectedURL = URL.createObjectURL(selected);
+    videoURL = selectedURL;
+    pip.disabled = true;
+    status.textContent = selected.name + 'を読み込んでいます…';
+    player.preload = 'auto';
+    player.src = selectedURL;
+    if (previousURL) URL.revokeObjectURL(previousURL);
+
+    player.play().catch(error => {
+      if (videoURL === selectedURL && error.name === 'NotAllowedError' && !player.error) {
+        status.textContent = 'プレーヤーの再生ボタンを押してください。';
+      }
+    });
   });
 
   pip.addEventListener('click', async () => {
@@ -87,26 +98,5 @@
     }
   });
 
-  function receiveVideo() {
-    const fragment = location.hash;
-    if (!fragment.startsWith('#video=')) return;
-    try {
-      history.replaceState(history.state, '', location.pathname + location.search);
-    } catch {
-      // Playback can still proceed if the browser restricts history changes.
-    }
-    try {
-      const encoded = decodeURIComponent(fragment.slice('#video='.length));
-      const binary = atob(encoded);
-      if (!binary.length) throw new Error('Empty video');
-      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-      loadVideo(new Blob([bytes], { type: 'video/mp4' }), 'ショートカットからの動画');
-    } catch {
-      status.textContent = '動画を受け取れませんでした。短い動画を使い、Base64 の改行を「なし」にしてください。';
-    }
-  }
-
-  addEventListener('hashchange', receiveVideo);
-  receiveVideo();
 </script>
 </html>
