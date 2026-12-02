@@ -17,8 +17,6 @@
   button:disabled { opacity: .55; cursor: default; }
   input { position: absolute; width: 1px; height: 1px; opacity: 0; }
   input:focus-visible + label { outline: 2px solid white; outline-offset: 3px; }
-  details { margin-top: 16px; color: #bdc4d2; }
-  summary { cursor: pointer; }
   p { color: #bdc4d2; line-height: 1.6; overflow-wrap: anywhere; }
 </style>
 <main>
@@ -27,19 +25,13 @@
   <div class="actions">
     <input id="file" type="file" accept="video/*,.mov,.mp4">
     <label class="pick" for="file">動画を選ぶ</label>
-    <input id="local-file" type="file" accept=".mov,.mp4,.m4v,.webm">
-    <label class="pick" for="local-file">ファイルから選ぶ</label>
     <button id="pip" type="button" disabled>PiP を開始</button>
   </div>
   <p id="status" role="status">動画を選んでください。</p>
-  <details>
-    <summary>写真の選択画面で読み込みが止まるとき</summary>
-    <p>左上の × で閉じます。「写真」アプリで動画を開き、共有 → オプション → フォーマット「現在」を選び、「ファイルに保存」を押します。ここに戻り、「ファイルから選ぶ」で保存した動画を開きます。選択メニューが出たら「ファイルを選択」を選んでください。</p>
-  </details>
 </main>
 <script>
   const player = document.querySelector('#player');
-  const fileInputs = document.querySelectorAll('input[type=file]');
+  const file = document.querySelector('#file');
   const pip = document.querySelector('#pip');
   const status = document.querySelector('#status');
   let videoURL;
@@ -68,11 +60,10 @@
     status.textContent = '再生中';
   });
 
-  function loadSelectedVideo(event) {
-    const input = event.currentTarget;
-    const selected = input.files[0];
+  file.addEventListener('change', () => {
+    const selected = file.files[0];
     if (!selected) return;
-    input.value = '';
+    file.value = '';
 
     const previousURL = videoURL;
     const selectedURL = URL.createObjectURL(selected);
@@ -87,9 +78,7 @@
         status.textContent = 'プレーヤーの再生ボタンを押してください。';
       }
     });
-  }
-
-  for (const input of fileInputs) input.addEventListener('change', loadSelectedVideo);
+  });
 
   pip.addEventListener('click', async () => {
     const selectedURL = videoURL;
