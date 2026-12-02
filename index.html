@@ -21,7 +21,7 @@
 </style>
 <main>
   <h1>PiP Player</h1>
-  <video id="player" controls playsinline preload="none" aria-label="動画プレーヤー"></video>
+  <video id="player" controls playsinline preload="auto" aria-label="動画プレーヤー"></video>
   <div class="actions">
     <input id="file" type="file" accept="video/*,.mov,.mp4">
     <label class="pick" for="file">動画を選ぶ</label>
@@ -36,20 +36,19 @@
   const status = document.querySelector('#status');
   let videoURL;
 
-  function supportsWebKitPiP() {
-    return player.webkitSupportsPresentationMode?.('picture-in-picture');
+  function isPiPActive() {
+    return document.pictureInPictureElement === player ||
+      player.webkitPresentationMode === 'picture-in-picture';
   }
 
   function updatePiP() {
-    const active = document.pictureInPictureElement === player ||
-      player.webkitPresentationMode === 'picture-in-picture';
+    const active = isPiPActive();
     pip.textContent = active ? 'PiP を終了' : 'PiP を開始';
-    pip.disabled = player.readyState < 1 ||
-      !(supportsWebKitPiP() || document.pictureInPictureEnabled && player.requestPictureInPicture);
+    pip.disabled = !active && (player.readyState < 2 || !player.videoWidth || !!player.error);
   }
 
-  for (const event of ['loadedmetadata', 'playing', 'webkitpresentationmodechanged',
-    'enterpictureinpicture', 'leavepictureinpicture', 'error']) {
+  for (const event of ['emptied', 'loadeddata', 'canplay', 'playing', 'ended',
+    'webkitpresentationmodechanged', 'enterpictureinpicture', 'leavepictureinpicture', 'error']) {
     player.addEventListener(event, updatePiP);
   }
 
@@ -71,7 +70,6 @@
     videoURL = selectedURL;
     pip.disabled = true;
     status.textContent = selected.name + 'を読み込んでいます…';
-    player.preload = 'auto';
     player.src = selectedURL;
     if (previousURL) URL.revokeObjectURL(previousURL);
 
@@ -83,18 +81,41 @@
   });
 
   pip.addEventListener('click', async () => {
+    const selectedURL = videoURL;
+    const webkitPiP = player.webkitSupportsPresentationMode?.('picture-in-picture');
+    const standardPiP = document.pictureInPictureEnabled &&
+      typeof player.requestPictureInPicture === 'function';
+
     try {
       if (document.pictureInPictureElement === player) {
         await document.exitPictureInPicture();
-      } else if (supportsWebKitPiP()) {
-        player.webkitSetPresentationMode(
-          player.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture'
-        );
+        return;
+      }
+      if (player.webkitPresentationMode === 'picture-in-picture') {
+        player.webkitSetPresentationMode('inline');
+        return;
+      }
+
+      if (!webkitPiP && !standardPiP) {
+        throw new DOMException('Picture-in-Picture is unavailable', 'NotSupportedError');
+      }
+
+      // Keep playback and the PiP request in the same tap, even for a short clip.
+      if (player.ended) player.currentTime = 0;
+      if (player.paused) player.play().catch(() => {});
+
+      if (webkitPiP) {
+        player.webkitSetPresentationMode('picture-in-picture');
       } else {
         await player.requestPictureInPicture();
       }
-    } catch {
-      status.textContent = 'PiP に切り替えられませんでした。動画を再生してから再度お試しください。';
+    } catch (error) {
+      if (videoURL !== selectedURL) return;
+      status.textContent = error.name === 'NotSupportedError'
+        ? 'この画面では PiP を開始できません。Safari のタブでこのページを開き、動画を選び直してください。'
+        : 'PiP に切り替えられませんでした。プレーヤーの再生を確認してから、もう一度押してください。';
+    } finally {
+      updatePiP();
     }
   });
 
