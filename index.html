@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PiP Player</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101218; color: #f5f6fa; }
+  body { margin: 0; padding: 32px 20px; }
+  main { max-width: 680px; margin: auto; }
+  h1 { font-size: 2rem; }
+  video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 16px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+  button, .pick { font: inherit; font-weight: 650; padding: 12px 16px; border: 0; border-radius: 10px; cursor: pointer; }
+  .pick { background: #c8f478; color: #142000; }
+  button { background: #292e3b; color: inherit; }
+  button:disabled { opacity: .55; cursor: default; }
+  input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  input:focus-visible + label { outline: 2px solid white; outline-offset: 3px; }
+  p { color: #bdc4d2; line-height: 1.6; overflow-wrap: anywhere; }
+</style>
+<main>
+  <h1>PiP Player</h1>
+  <video id="player" controls playsinline preload="metadata" aria-label="動画プレーヤー"></video>
+  <div class="actions">
+    <input id="file" type="file" accept="video/*,.mov,.mp4">
+    <label class="pick" for="file">動画を選ぶ</label>
+    <button id="pip" type="button" disabled>PiP を開始</button>
+  </div>
+  <p id="status" role="status">動画を選ぶか、ショートカットから短い動画を開いてください。</p>
+</main>
+<script>
+  const player = document.querySelector('#player');
+  const file = document.querySelector('#file');
+  const pip = document.querySelector('#pip');
+  const status = document.querySelector('#status');
+  let videoURL;
+
+  function loadVideo(blob, name) {
+    if (videoURL) URL.revokeObjectURL(videoURL);
+    videoURL = URL.createObjectURL(blob);
+    pip.disabled = true;
+    player.src = videoURL;
+    status.textContent = name + 'を読み込みました。再生ボタンを押してください。';
+  }
+
+  function supportsWebKitPiP() {
+    return player.webkitSupportsPresentationMode?.('picture-in-picture');
+  }
+
+  function updatePiP() {
+    const active = document.pictureInPictureElement === player ||
+      player.webkitPresentationMode === 'picture-in-picture';
+    pip.textContent = active ? 'PiP を終了' : 'PiP を開始';
+    pip.disabled = player.readyState < 1 ||
+      !(supportsWebKitPiP() || document.pictureInPictureEnabled && player.requestPictureInPicture);
+  }
+
+  for (const event of ['loadedmetadata', 'playing', 'webkitpresentationmodechanged',
+    'enterpictureinpicture', 'leavepictureinpicture', 'error']) {
+    player.addEventListener(event, updatePiP);
+  }
+
+  player.addEventListener('error', () => {
+    status.textContent = '動画を再生できませんでした。H.264 の MP4 でお試しください。';
+  });
+
+  file.addEventListener('change', () => {
+    const selected = file.files[0];
+    if (selected) loadVideo(selected, selected.name);
+    file.value = '';
+  });
+
+  pip.addEventListener('click', async () => {
+    try {
+      if (document.pictureInPictureElement === player) {
+        await document.exitPictureInPicture();
+      } else if (supportsWebKitPiP()) {
+        player.webkitSetPresentationMode(
+          player.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture'
+        );
+      } else {
+        await player.requestPictureInPicture();
+      }
+    } catch {
+      status.textContent = 'PiP に切り替えられませんでした。動画を再生してから再度お試しください。';
+    }
+  });
+
+  function receiveVideo() {
+    const fragment = location.hash;
+    if (!fragment.startsWith('#video=')) return;
+    try {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    } catch {
+      // Playback can still proceed if the browser restricts history changes.
+    }
+    try {
+      const encoded = decodeURIComponent(fragment.slice('#video='.length));
+      const binary = atob(encoded);
+      if (!binary.length) throw new Error('Empty video');
+      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+      loadVideo(new Blob([bytes], { type: 'video/mp4' }), 'ショートカットからの動画');
+    } catch {
+      status.textContent = '動画を受け取れませんでした。短い動画を使い、Base64 の改行を「なし」にしてください。';
+    }
+  }
+
+  addEventListener('hashchange', receiveVideo);
+  receiveVideo();
+</script>
+</html>
